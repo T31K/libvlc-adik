@@ -56,9 +56,19 @@ jobs:
           (cd libvlcjni && ./buildsystem/get-vlc.sh)
           git -C libvlcjni/vlc log --oneline -2
 
+      - name: NDK r27c for 64-bit (the image ships r21, which VLC uses for 32-bit)
+        if: matrix.arch == 'arm64'
+        run: |
+          cd /opt
+          curl -sSLo ndk.zip https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
+          unzip -q ndk.zip && rm ndk.zip
+          echo "ANDROID_NDK=/opt/android-ndk-r27c" >> "$GITHUB_ENV"
+
       - name: Build ${{ matrix.abi }} (VLC + contribs from source)
         working-directory: vlc-android
-        run: buildsystem/compile.sh -l --release -a ${{ matrix.arch }}
+        run: |
+          echo "NDK: $ANDROID_NDK"
+          buildsystem/compile.sh -l --release -a ${{ matrix.arch }}
 
       - name: Collect
         run: |
