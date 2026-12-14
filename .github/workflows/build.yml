@@ -35,6 +35,10 @@ jobs:
           git -C libvlcjni reset --hard "$LIBVLCJNI_HASH"
           cp ../patches-repo/patches/*.patch libvlcjni/libvlc/patches/
           ls libvlcjni/libvlc/patches
+          # Fetch VLC itself (pinned hash + all patches) up front: the gradle
+          # project reads the VLC git revision before compile.sh would fetch it.
+          (cd libvlcjni && ./buildsystem/get-vlc.sh)
+          git -C libvlcjni/vlc log --oneline -3
 
       - name: Build arm64-v8a
         working-directory: vlc-android
