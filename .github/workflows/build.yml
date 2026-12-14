@@ -11,20 +11,37 @@ env:
 
 jobs:
   build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            abi: arm64-v8a
+          - arch: arm
+            abi: armeabi-v7a
     runs-on: ubuntu-latest
-    timeout-minutes: 340
+    timeout-minutes: 350
     container:
       # VideoLAN's own build image for VLC 3.0 on Android (from vlc extras/ci/gitlab-ci.yml)
       image: registry.videolan.org/vlc-debian-android-3.0:20250626142950
-      options: --user root
-    permissions:
-      contents: write
+      options: >-
+        --user root
+        -v /usr/share/dotnet:/host/dotnet
+        -v /usr/local/lib/android:/host/android
+        -v /opt/ghc:/host/ghc
+        -v /opt/hostedtoolcache:/host/toolcache
     steps:
+      - name: Free disk space (host tools this build doesn't use)
+        run: |
+          df -h /__w | tail -1
+          rm -rf /host/dotnet/* /host/android/* /host/ghc/* /host/toolcache/* || true
+          df -h /__w | tail -1
+
       - uses: actions/checkout@v4
         with:
           path: patches-repo
 
-      - name: Fetch vlc-android and libvlcjni at the 3.6.5 release
+      - name: Fetch vlc-android, libvlcjni and VLC (with patches)
         run: |
           git config --global user.email "ci@localhost"
           git config --global user.name "ci"
@@ -34,32 +51,49 @@ jobs:
           git clone --single-branch --branch libvlcjni-3.x https://code.videolan.org/videolan/libvlcjni.git
           git -C libvlcjni reset --hard "$LIBVLCJNI_HASH"
           cp ../patches-repo/patches/*.patch libvlcjni/libvlc/patches/
-          ls libvlcjni/libvlc/patches
           # Fetch VLC itself (pinned hash + all patches) up front: the gradle
           # project reads the VLC git revision before compile.sh would fetch it.
           (cd libvlcjni && ./buildsystem/get-vlc.sh)
-          git -C libvlcjni/vlc log --oneline -3
+          git -C libvlcjni/vlc log --oneline -2
 
-      - name: Build arm64-v8a
+      - name: Build ${{ matrix.abi }} (VLC + contribs from source)
         working-directory: vlc-android
-        run: buildsystem/compile.sh -l -t --release -a arm64
+        run: buildsystem/compile.sh -l --release -a ${{ matrix.arch }}
 
-      - name: Build armeabi-v7a
-        working-directory: vlc-android
-        run: buildsystem/compile.sh -l -t --release -a arm
-
-      - name: Collect the AAR
+      - name: Collect
         run: |
+          mkdir -p out
           find vlc-android/libvlcjni/libvlc/build/outputs -name '*.aar' -exec ls -la {} \;
-          AAR=$(find vlc-android/libvlcjni/libvlc/build/outputs -name '*release*.aar' | head -1)
-          cp "$AAR" libvlc-adik-3.6.5.aar
-          unzip -l libvlc-adik-3.6.5.aar | grep -E "jni/.*libvlc.so"
+          cp "$(find vlc-android/libvlcjni/libvlc/build/outputs -name '*release*.aar' | head -1)" out/libvlc-${{ matrix.abi }}.aar
+          unzip -l out/libvlc-${{ matrix.abi }}.aar | grep "jni/"
+          df -h /__w | tail -1
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aar-${{ matrix.abi }}
+          path: out/
+
+  merge:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: parts
+          merge-multiple: true
+      - name: One AAR with both ABIs
+        run: |
+          mkdir aar && cd aar
+          unzip -q ../parts/libvlc-arm64-v8a.aar
+          unzip -q -o ../parts/libvlc-armeabi-v7a.aar 'jni/armeabi-v7a/*'
+          zip -q -r ../libvlc-adik-3.6.5.aar .
+          cd .. && unzip -l libvlc-adik-3.6.5.aar | grep "jni/"
       - uses: actions/upload-artifact@v4
         with:
           name: libvlc-adik
           path: libvlc-adik-3.6.5.aar
-
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
