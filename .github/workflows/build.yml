@@ -1,9 +1,9 @@
 name: build libvlc
 
+# Manual only. The published AAR (release v3.6.5-adik1) comes from swap.py on the
+# official build; this from-source build is kept as the long, reproducible route.
 on:
   workflow_dispatch:
-  push:
-    tags: ["v*"]
 
 env:
   LIBVLC_TAG: libvlc-3.6.5                                  # vlc-android tag
