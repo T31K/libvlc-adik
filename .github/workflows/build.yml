@@ -1,0 +1,63 @@
+name: build libvlc
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+env:
+  LIBVLC_TAG: libvlc-3.6.5                                  # vlc-android tag
+  LIBVLCJNI_HASH: 965e8648717076654f463ae64ee1d008d7ff282d  # pinned by that tag
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    container:
+      # VideoLAN's own build image for VLC 3.0 on Android (from vlc extras/ci/gitlab-ci.yml)
+      image: registry.videolan.org/vlc-debian-android-3.0:20250626142950
+      options: --user root
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: patches-repo
+
+      - name: Fetch vlc-android and libvlcjni at the 3.6.5 release
+        run: |
+          git config --global user.email "ci@localhost"
+          git config --global user.name "ci"
+          git config --global --add safe.directory '*'
+          git clone --depth 1 --branch "$LIBVLC_TAG" https://code.videolan.org/videolan/vlc-android.git
+          cd vlc-android
+          git clone --single-branch --branch libvlcjni-3.x https://code.videolan.org/videolan/libvlcjni.git
+          git -C libvlcjni reset --hard "$LIBVLCJNI_HASH"
+          cp ../patches-repo/patches/*.patch libvlcjni/libvlc/patches/
+          ls libvlcjni/libvlc/patches
+
+      - name: Build arm64-v8a
+        working-directory: vlc-android
+        run: buildsystem/compile.sh -l -t --release -a arm64
+
+      - name: Build armeabi-v7a
+        working-directory: vlc-android
+        run: buildsystem/compile.sh -l -t --release -a arm
+
+      - name: Collect the AAR
+        run: |
+          find vlc-android/libvlcjni/libvlc/build/outputs -name '*.aar' -exec ls -la {} \;
+          AAR=$(find vlc-android/libvlcjni/libvlc/build/outputs -name '*release*.aar' | head -1)
+          cp "$AAR" libvlc-adik-3.6.5.aar
+          unzip -l libvlc-adik-3.6.5.aar | grep -E "jni/.*libvlc.so"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libvlc-adik
+          path: libvlc-adik-3.6.5.aar
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: libvlc-adik-3.6.5.aar

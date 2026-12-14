@@ -1,0 +1,32 @@
+From 8339c439e402db04d47a6ba3fbf1316424d86303 Mon Sep 17 00:00:00 2001
+From: T31K <t31k@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 17:15:12 +0800
+Subject: [PATCH] mediacodec: accept Allwinner decoders for HEVC Main 10
+
+Allwinner OMX decoders only advertise HEVC Main in their profile levels,
+so VLC rejected them for 10-bit HEVC and fell back to software decoding,
+which is far too slow on these boxes. They decode Main 10 in hardware.
+---
+ modules/codec/omxil/mediacodec_jni.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/modules/codec/omxil/mediacodec_jni.c b/modules/codec/omxil/mediacodec_jni.c
+index a9721c1..3a6a17b 100644
+--- a/modules/codec/omxil/mediacodec_jni.c
++++ b/modules/codec/omxil/mediacodec_jni.c
+@@ -440,6 +440,12 @@ char* MediaCodec_GetName(vlc_object_t *p_obj, const char *psz_mime,
+                     if (!strncmp(name_ptr, "OMX.LUMEVideoDecoder", __MIN(20, name_len)))
+                         found = true;
+ 
++                    /* Allwinner decoders (e.g. OMX.allwinner.video.decoder.hevc
++                     * on H313/H616 boxes) only list HEVC Main, but decode
++                     * Main 10 in hardware too. */
++                    if (!strncmp(name_ptr, "OMX.allwinner.", __MIN(14, name_len)))
++                        found = true;
++
+                     for (int i = 0; i < profile_levels_len && !found; ++i)
+                     {
+                         jobject profile_level = (*env)->GetObjectArrayElement(env, profile_levels, i);
+-- 
+2.50.1 (Apple Git-155)
+
